@@ -113,9 +113,11 @@ NULL
         ngroups <- nlevels(f)
         freq <- tabulate(g + 1L, ngroups)
         names(freq) <- levels(f)
+        
+        mapMat <- .make_mapping_matrix(f)
 
         if ("sum" %in% statistics || "mean" %in% statistics) {
-            summed <- sparse_aggregate_sum(x@x, x@i, x@p, g, ngroups, nrow(x))
+            summed <- .faster_column_aggregation(x, mapMat)
             if ("sum" %in% statistics) {
                 collected$sum <- summed
             }
@@ -125,7 +127,7 @@ NULL
         }
 
         if ("num.detected" %in% statistics || "prop.detected" %in% statistics) {
-            detected <- sparse_aggregate_detected(x@x, x@i, x@p, g, ngroups, nrow(x))
+            detected <- .faster_column_aggregation(x>0L, mapMat)
             if ("num.detected" %in% statistics) {
                 collected$num.detected <- detected
             }
@@ -268,3 +270,31 @@ setMethod("summarizeAssayByGroup", "ANY", .summarize_assay_by_group)
 setMethod("summarizeAssayByGroup", "SummarizedExperiment", function(x, ..., assay.type="counts") {
     .summarize_assay_by_group(assay(x, assay.type), ...)
 })
+
+
+.make_mapping_matrix <- function(f, isRow=FALSE){
+  if(isRow){
+    return(sparseMatrix(
+      i = seq_along(f),
+      j = as.integer(f),
+      dims = c(length(f),length(levels(f))),
+      dimnames = list(NULL, levels(f))
+    ))
+  }
+  sparseMatrix(
+    i = as.integer(f),
+    j = seq_along(f),
+    dims = c(length(levels(f)), length(f)),
+    dimnames = list(levels(f), NULL)
+  )
+}
+
+.faster_column_aggregation <- function(x, map){
+  if(!inherits(map, "sparseMatrix")){
+    stopifnot(is.factor(map) && length(map)==ncol(x))
+    map <- .make_mapping_matrix(map)
+  }
+  out <- tcrossprod(x, map)
+  if(is(out, "dgeMatrix")) out <- as.matrix(out)
+  out
+}

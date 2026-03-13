@@ -95,6 +95,7 @@ NULL
         subset.row <- .subset2index(subset.row, x, byrow=TRUE)
         keep <- genes %in% subset.row
         genes <- genes[keep]
+        ids <- ids[keep]
         kept <- findInterval(which(keep), cumsum(runs), left.open=TRUE)
         runs <- tabulate(kept+1L, nbins=length(runs))
     }
@@ -106,10 +107,14 @@ NULL
         x <- modifier(x)
     }
 
-    out_list <- colBlockApply(x, BPPARAM=BPPARAM, FUN=sum_row_counts, genes=genes, runs=runs)
-    out <- do.call(cbind, out_list)
-    rownames(out) <- names
-    colnames(out) <- colnames(x)
+    if(inherits(x, "DelayedArray")){
+      out_list <- colBlockApply(x, BPPARAM=BPPARAM, FUN=sum_row_counts, genes=genes, runs=runs)
+      out <- do.call(cbind, out_list)
+      rownames(out) <- names
+      colnames(out) <- colnames(x)
+    }else{
+      out <- .faster_row_aggregation(x, ids)
+    }
 
     if (average) {
         out <- out/runs
@@ -117,6 +122,15 @@ NULL
 
     out
 }
+
+.faster_row_aggregation <- function(x, ids){
+  stopifnot(is.factor(ids) && length(ids)==nrow(x))
+  map <- .make_mapping_matrix(ids, isRow=TRUE)
+  out <- t(crossprod(x, map))
+  if(is(out, "dgeMatrix")) out <- as.matrix(out)
+  out
+}
+
 
 #' @export
 #' @rdname sumCountsAcrossFeatures
@@ -132,5 +146,5 @@ setMethod("sumCountsAcrossFeatures", "ANY", .sum_counts_across_features)
 #' @importClassesFrom SummarizedExperiment SummarizedExperiment
 setMethod("sumCountsAcrossFeatures", "SummarizedExperiment", function(x, ..., assay.type="counts", exprs_values=NULL) {
     assay.type <- .replace(assay.type, exprs_values)
-    .sum_counts_across_features(assay(x, assay.type), ...)    
+    .sum_counts_across_features(assay(x, assay.type), ...)
 })
